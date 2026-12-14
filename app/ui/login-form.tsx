@@ -28,6 +28,9 @@ export default function LoginForm() {
         <h1 className={`${lusitana.className} mb-3 text-2xl`}>
           Please log in to continue.
         </h1>
+        <p className="mb-3 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900">
+                  Demo login: user@nextmail.com / 123456
+                </p>
 
         <div className="w-full">
           <div>
