@@ -73,7 +73,7 @@ Open issues #4–#9 track the planned learning-app user stories: registration, l
 
 ## Deployment
 
-The app is intended for Vercel with a PostgreSQL database. The current production deployment still needs fixing, so there is no working public demo link yet.
+Live demo: https://mohsinalyy.vercel.app — demo login user@nextmail.com / 123456. The app uses PostgreSQL when POSTGRES_URL is configured and reachable; without a database it falls back to placeholder demo data so the presentation demo stays online. Set a real AUTH_SECRET and POSTGRES_URL in Vercel for production use.
 
 ## Author
 
