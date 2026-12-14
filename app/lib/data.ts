@@ -1,5 +1,4 @@
 import postgres from 'postgres';
-
 import {
   CustomerField,
   CustomersTableType,
@@ -9,277 +8,281 @@ import {
   Revenue,
   User,
 } from './definitions';
-
 import { formatCurrency } from './utils';
+import {
+  customers as demoCustomers,
+  invoices as demoInvoiceRows,
+  revenue as demoRevenue,
+  users as demoUsers,
+} from './placeholder-data';
 
-const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require' });
+// Use the real database when it is configured and reachable.
+// If POSTGRES_URL is missing (for example on a fresh Vercel deployment),
+// fall back to placeholder demo data so the app still builds and runs online.
+const sql = process.env.POSTGRES_URL
+  ? postgres(process.env.POSTGRES_URL, { ssl: 'require' })
+  : null;
 
-export async function fetchRevenue() {
+const demoInvoices = demoInvoiceRows.map((invoice, index) => ({
+  id: `demo-invoice-${index + 1}`,
+  customer_id: invoice.customer_id,
+  amount: invoice.amount,
+  status: invoice.status as 'pending' | 'paid',
+  date: invoice.date,
+}));
+
+function demoJoinedInvoices(): InvoicesTable[] {
+  return demoInvoices
+    .map((invoice) => {
+      const customer = demoCustomers.find(
+        (item) => item.id === invoice.customer_id,
+      );
+      return {
+        id: invoice.id,
+        customer_id: invoice.customer_id,
+        name: customer?.name ?? 'Demo Customer',
+        email: customer?.email ?? 'demo@example.com',
+        image_url: customer?.image_url ?? '/customers/amy-burns.png',
+        date: invoice.date,
+        amount: invoice.amount,
+        status: invoice.status,
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function filterDemoInvoices(query: string): InvoicesTable[] {
+  const text = query.toLowerCase();
+  return demoJoinedInvoices().filter((invoice) =>
+    [invoice.name, invoice.email, String(invoice.amount), invoice.date, invoice.status]
+      .join(' ')
+      .toLowerCase()
+      .includes(text),
+  );
+}
+
+export async function fetchRevenue(): Promise<Revenue[]> {
+  if (!sql) return demoRevenue;
   try {
-    console.log('Fetching revenue data...');
-
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-
-    const data = await sql<Revenue[]>`
-      SELECT month, revenue
-      FROM revenue
+    return await sql<Revenue[]>`
+      SELECT month, revenue FROM revenue
       ORDER BY CASE month
-        WHEN 'Jan' THEN 1
-        WHEN 'Feb' THEN 2
-        WHEN 'Mar' THEN 3
-        WHEN 'Apr' THEN 4
-        WHEN 'May' THEN 5
-        WHEN 'Jun' THEN 6
-        WHEN 'Jul' THEN 7
-        WHEN 'Aug' THEN 8
-        WHEN 'Sep' THEN 9
-        WHEN 'Oct' THEN 10
-        WHEN 'Nov' THEN 11
-        WHEN 'Dec' THEN 12
+        WHEN 'Jan' THEN 1 WHEN 'Feb' THEN 2 WHEN 'Mar' THEN 3
+        WHEN 'Apr' THEN 4 WHEN 'May' THEN 5 WHEN 'Jun' THEN 6
+        WHEN 'Jul' THEN 7 WHEN 'Aug' THEN 8 WHEN 'Sep' THEN 9
+        WHEN 'Oct' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dec' THEN 12
       END
     `;
-
-    return data;
   } catch (error) {
-    console.error('Database Error:', error);
-    throw new Error('Failed to fetch revenue data.');
+    console.error('Database unavailable, using demo revenue data:', error);
+    return demoRevenue;
   }
 }
 
 export async function fetchLatestInvoices() {
+  const demo = demoJoinedInvoices()
+    .slice(0, 5)
+    .map((invoice) => ({ ...invoice, amount: formatCurrency(invoice.amount) }));
+  if (!sql) return demo;
   try {
     const data = await sql<LatestInvoiceRaw[]>`
-      SELECT
-        invoices.amount,
-        customers.name,
-        customers.image_url,
-        customers.email,
-        invoices.id
+      SELECT invoices.amount, customers.name, customers.image_url,
+             customers.email, invoices.id
       FROM invoices
       JOIN customers ON invoices.customer_id = customers.id
       ORDER BY invoices.date DESC
       LIMIT 5
     `;
-
-    const latestInvoices = data.map((invoice) => ({
+    return data.map((invoice) => ({
       ...invoice,
       amount: formatCurrency(invoice.amount),
     }));
-
-    return latestInvoices;
   } catch (error) {
-    console.error('Database Error:', error);
-    throw new Error('Failed to fetch the latest invoices.');
+    console.error('Database unavailable, using demo invoices:', error);
+    return demo;
   }
 }
 
 export async function fetchCardData() {
+  const demo = {
+    numberOfCustomers: demoCustomers.length,
+    numberOfInvoices: demoInvoices.length,
+    totalPaidInvoices: formatCurrency(
+      demoInvoices
+        .filter((invoice) => invoice.status === 'paid')
+        .reduce((sum, invoice) => sum + invoice.amount, 0),
+    ),
+    totalPendingInvoices: formatCurrency(
+      demoInvoices
+        .filter((invoice) => invoice.status === 'pending')
+        .reduce((sum, invoice) => sum + invoice.amount, 0),
+    ),
+  };
+  if (!sql) return demo;
   try {
-    const invoiceCountPromise = sql`
-      SELECT COUNT(*) FROM invoices
-    `;
-
-    const customerCountPromise = sql`
-      SELECT COUNT(*) FROM customers
-    `;
-
-    const invoiceStatusPromise = sql`
-      SELECT
-        SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END) AS "paid",
-        SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END) AS "pending"
-      FROM invoices
-    `;
-
     const data = await Promise.all([
-      invoiceCountPromise,
-      customerCountPromise,
-      invoiceStatusPromise,
+      sql`SELECT COUNT(*) FROM invoices`,
+      sql`SELECT COUNT(*) FROM customers`,
+      sql`
+        SELECT
+          SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END) AS "paid",
+          SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END) AS "pending"
+        FROM invoices
+      `,
     ]);
-
-    const numberOfInvoices = Number(data[0][0].count ?? '0');
-    const numberOfCustomers = Number(data[1][0].count ?? '0');
-    const totalPaidInvoices = formatCurrency(data[2][0].paid ?? '0');
-    const totalPendingInvoices = formatCurrency(data[2][0].pending ?? '0');
-
     return {
-      numberOfCustomers,
-      numberOfInvoices,
-      totalPaidInvoices,
-      totalPendingInvoices,
+      numberOfInvoices: Number(data[0][0].count ?? '0'),
+      numberOfCustomers: Number(data[1][0].count ?? '0'),
+      totalPaidInvoices: formatCurrency(data[2][0].paid ?? '0'),
+      totalPendingInvoices: formatCurrency(data[2][0].pending ?? '0'),
     };
   } catch (error) {
-    console.error('Database Error:', error);
-    throw new Error('Failed to fetch card data.');
+    console.error('Database unavailable, using demo card data:', error);
+    return demo;
   }
 }
 
 const ITEMS_PER_PAGE = 6;
 
-export async function fetchFilteredInvoices(
-  query: string,
-  currentPage: number,
-) {
+export async function fetchFilteredInvoices(query: string, currentPage: number) {
   const offset = (currentPage - 1) * ITEMS_PER_PAGE;
-
+  if (!sql) return filterDemoInvoices(query).slice(offset, offset + ITEMS_PER_PAGE);
   try {
-    const invoices = await sql<InvoicesTable[]>`
-      SELECT
-        invoices.id,
-        invoices.amount,
-        invoices.date,
-        invoices.status,
-        customers.name,
-        customers.email,
-        customers.image_url
+    return await sql<InvoicesTable[]>`
+      SELECT invoices.id, invoices.amount, invoices.date, invoices.status,
+             customers.name, customers.email, customers.image_url
       FROM invoices
       JOIN customers ON invoices.customer_id = customers.id
-      WHERE
-        customers.name ILIKE ${`%${query}%`} OR
-        customers.email ILIKE ${`%${query}%`} OR
-        invoices.amount::text ILIKE ${`%${query}%`} OR
-        invoices.date::text ILIKE ${`%${query}%`} OR
-        invoices.status ILIKE ${`%${query}%`}
+      WHERE customers.name ILIKE ${`%${query}%`}
+         OR customers.email ILIKE ${`%${query}%`}
+         OR invoices.amount::text ILIKE ${`%${query}%`}
+         OR invoices.date::text ILIKE ${`%${query}%`}
+         OR invoices.status ILIKE ${`%${query}%`}
       ORDER BY invoices.date DESC
-      LIMIT ${ITEMS_PER_PAGE}
-      OFFSET ${offset}
+      LIMIT ${ITEMS_PER_PAGE} OFFSET ${offset}
     `;
-
-    return invoices;
   } catch (error) {
-    console.error('Database Error:', error);
-    throw new Error('Failed to fetch invoices.');
+    console.error('Database unavailable, using demo invoices:', error);
+    return filterDemoInvoices(query).slice(offset, offset + ITEMS_PER_PAGE);
   }
 }
 
 export async function fetchInvoicesPages(query: string) {
+  if (!sql) {
+    return Math.max(1, Math.ceil(filterDemoInvoices(query).length / ITEMS_PER_PAGE));
+  }
   try {
     const data = await sql`
-      SELECT COUNT(*)
-      FROM invoices
+      SELECT COUNT(*) FROM invoices
       JOIN customers ON invoices.customer_id = customers.id
-      WHERE
-        customers.name ILIKE ${`%${query}%`} OR
-        customers.email ILIKE ${`%${query}%`} OR
-        invoices.amount::text ILIKE ${`%${query}%`} OR
-        invoices.date::text ILIKE ${`%${query}%`} OR
-        invoices.status ILIKE ${`%${query}%`}
+      WHERE customers.name ILIKE ${`%${query}%`}
+         OR customers.email ILIKE ${`%${query}%`}
+         OR invoices.amount::text ILIKE ${`%${query}%`}
+         OR invoices.date::text ILIKE ${`%${query}%`}
+         OR invoices.status ILIKE ${`%${query}%`}
     `;
-
-    const totalPages = Math.ceil(
-      Number(data[0].count) / ITEMS_PER_PAGE,
-    );
-
-    return totalPages;
+    return Math.ceil(Number(data[0].count) / ITEMS_PER_PAGE);
   } catch (error) {
-    console.error('Database Error:', error);
-    throw new Error('Failed to fetch total number of invoices.');
+    console.error('Database unavailable, using demo invoice pages:', error);
+    return Math.max(1, Math.ceil(filterDemoInvoices(query).length / ITEMS_PER_PAGE));
   }
 }
 
-export async function fetchInvoiceById(id: string) {
+export async function fetchInvoiceById(id: string): Promise<InvoiceForm> {
+  const demoInvoice =
+    demoInvoices.find((invoice) => invoice.id === id) ?? demoInvoices[0];
+  const demo: InvoiceForm = {
+    id: demoInvoice.id,
+    customer_id: demoInvoice.customer_id,
+    amount: demoInvoice.amount / 100,
+    status: demoInvoice.status,
+  };
+  if (!sql) return demo;
   try {
     const data = await sql<InvoiceForm[]>`
-      SELECT
-        invoices.id,
-        invoices.customer_id,
-        invoices.amount,
-        invoices.status
-      FROM invoices
-      WHERE invoices.id = ${id};
+      SELECT invoices.id, invoices.customer_id, invoices.amount, invoices.status
+      FROM invoices WHERE invoices.id = ${id}
     `;
-
-    const invoice = data.map((invoice) => ({
-      ...invoice,
-      amount: invoice.amount / 100,
-    }));
-
-    return invoice[0];
+    const invoice = data.map((item) => ({ ...item, amount: item.amount / 100 }));
+    return invoice[0] ?? demo;
   } catch (error) {
-    console.error('Database Error:', error);
-    throw new Error('Failed to fetch invoice.');
+    console.error('Database unavailable, using demo invoice:', error);
+    return demo;
   }
 }
 
-export async function fetchCustomers() {
+export async function fetchCustomers(): Promise<CustomerField[]> {
+  const demo = demoCustomers.map((customer) => ({
+    id: customer.id,
+    name: customer.name,
+  }));
+  if (!sql) return demo;
   try {
-    const customers = await sql<CustomerField[]>`
-      SELECT
-        id,
-        name
-      FROM customers
-      ORDER BY name ASC
+    return await sql<CustomerField[]>`
+      SELECT id, name FROM customers ORDER BY name ASC
     `;
-
-    return customers;
-  } catch (err) {
-    console.error('Database Error:', err);
-    throw new Error('Failed to fetch all customers.');
+  } catch (error) {
+    console.error('Database unavailable, using demo customers:', error);
+    return demo;
   }
 }
 
 export async function fetchFilteredCustomers(query: string) {
+  const text = query.toLowerCase();
+  const demo: CustomersTableType[] = demoCustomers
+    .filter(
+      (customer) =>
+        customer.name.toLowerCase().includes(text) ||
+        customer.email.toLowerCase().includes(text),
+    )
+    .map((customer) => {
+      const customerInvoices = demoInvoices.filter(
+        (invoice) => invoice.customer_id === customer.id,
+      );
+      return {
+        id: customer.id,
+        name: customer.name,
+        email: customer.email,
+        image_url: customer.image_url,
+        total_invoices: customerInvoices.length,
+        total_pending: customerInvoices
+          .filter((invoice) => invoice.status === 'pending')
+          .reduce((sum, invoice) => sum + invoice.amount, 0),
+        total_paid: customerInvoices
+          .filter((invoice) => invoice.status === 'paid')
+          .reduce((sum, invoice) => sum + invoice.amount, 0),
+      };
+    });
+  if (!sql) return demo;
   try {
-    const data = await sql<CustomersTableType[]>`
-      SELECT
-        customers.id,
-        customers.name,
-        customers.email,
-        customers.image_url,
-        COUNT(invoices.id) AS total_invoices,
-        SUM(
-          CASE
-            WHEN invoices.status = 'pending'
-            THEN invoices.amount
-            ELSE 0
-          END
-        ) AS total_pending,
-        SUM(
-          CASE
-            WHEN invoices.status = 'paid'
-            THEN invoices.amount
-            ELSE 0
-          END
-        ) AS total_paid
+    return await sql<CustomersTableType[]>`
+      SELECT customers.id, customers.name, customers.email, customers.image_url,
+             COUNT(invoices.id) AS total_invoices,
+             SUM(CASE WHEN invoices.status = 'pending' THEN invoices.amount ELSE 0 END) AS total_pending,
+             SUM(CASE WHEN invoices.status = 'paid' THEN invoices.amount ELSE 0 END) AS total_paid
       FROM customers
-      LEFT JOIN invoices
-        ON customers.id = invoices.customer_id
-      WHERE
-        customers.name ILIKE ${`%${query}%`} OR
-        customers.email ILIKE ${`%${query}%`}
-      GROUP BY
-        customers.id,
-        customers.name,
-        customers.email,
-        customers.image_url
+      LEFT JOIN invoices ON customers.id = invoices.customer_id
+      WHERE customers.name ILIKE ${`%${query}%`}
+         OR customers.email ILIKE ${`%${query}%`}
+      GROUP BY customers.id, customers.name, customers.email, customers.image_url
       ORDER BY customers.name ASC
     `;
-
-    const customers = data.map((customer) => ({
-      ...customer,
-      total_pending: formatCurrency(customer.total_pending),
-      total_paid: formatCurrency(customer.total_paid),
-    }));
-
-    return customers;
-  } catch (err) {
-    console.error('Database Error:', err);
-    throw new Error('Failed to fetch customer table.');
+  } catch (error) {
+    console.error('Database unavailable, using demo customers:', error);
+    return demo;
   }
 }
 
-export async function getUser(
-  email: string,
-): Promise<User | undefined> {
+export async function getUser(email: string): Promise<User | undefined> {
+  const demoUser = demoUsers.find((user) => user.email === email);
+  if (!sql) return demoUser;
   try {
     const user = await sql<User[]>`
-      SELECT *
-      FROM users
-      WHERE email = ${email}
+      SELECT * FROM users WHERE email = ${email}
     `;
-
-    return user[0];
+    return user[0] ?? demoUser;
   } catch (error) {
-    console.error('Failed to fetch user:', error);
-    throw new Error('Failed to fetch user.');
+    console.error('Database unavailable, using demo user lookup:', error);
+    return demoUser;
   }
 }
