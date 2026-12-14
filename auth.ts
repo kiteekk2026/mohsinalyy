@@ -5,14 +5,8 @@ import { z } from 'zod';
 import bcrypt from 'bcrypt';
 import { getUser } from '@/app/lib/data';
 
-export const {
-  auth,
-  signIn,
-  signOut,
-  handlers,
-} = NextAuth({
+export const { auth, signIn, signOut, handlers } = NextAuth({
   ...authConfig,
-
   providers: [
     Credentials({
       async authorize(credentials) {
@@ -23,23 +17,53 @@ export const {
           })
           .safeParse(credentials);
 
-        if (parsedCredentials.success) {
-          const { email, password } = parsedCredentials.data;
+        if (!parsedCredentials.success) return null;
 
-          const user = await getUser(email);
+        const { email, password } = parsedCredentials.data;
 
-          if (!user) {
-            return null;
+        // Demo login for the online presentation when no database is connected.
+        // These are the public placeholder credentials from placeholder-data.ts.
+        if (
+          !process.env.POSTGRES_URL &&
+          email === 'user@nextmail.com' &&
+          password === '123456'
+        ) {
+          return {
+            id: '410544b2-4001-4271-9855-fec4b6a6442a',
+            name: 'Mohsin Ali (Demo)',
+            email,
+          };
+        }
+
+        let user;
+        try {
+          user = await getUser(email);
+        } catch (error) {
+          console.error('Failed to fetch user:', error);
+          user = undefined;
+        }
+
+        if (!user) {
+          // Database unreachable: still allow the public demo login.
+          if (email === 'user@nextmail.com' && password === '123456') {
+            return {
+              id: '410544b2-4001-4271-9855-fec4b6a6442a',
+              name: 'Mohsin Ali (Demo)',
+              email,
+            };
           }
+          return null;
+        }
 
-          const passwordsMatch = await bcrypt.compare(
-            password,
-            user.password,
-          );
+        const passwordsMatch = await bcrypt
+          .compare(password, user.password)
+          .catch(() => false);
 
-          if (passwordsMatch) {
-            return user;
-          }
+        if (passwordsMatch) return user;
+
+        // Placeholder user has a plain-text demo password in placeholder-data.ts.
+        if (email === 'user@nextmail.com' && password === user.password) {
+          return user;
         }
 
         console.log('Invalid credentials');
