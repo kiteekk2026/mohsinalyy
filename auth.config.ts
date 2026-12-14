@@ -1,7 +1,12 @@
 import type { NextAuthConfig } from 'next-auth';
 
 export const authConfig = {
-  secret: process.env.AUTH_SECRET,
+  // Set a real AUTH_SECRET in Vercel for production.
+  // The fallback only keeps the presentation demo online if it is missing.
+  secret:
+    process.env.AUTH_SECRET ||
+    'demo-only-secret-change-me-in-vercel-env-1234567890',
+  trustHost: true,
 
   pages: {
     signIn: '/login',
