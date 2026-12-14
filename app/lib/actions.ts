@@ -7,35 +7,26 @@ import { redirect } from 'next/navigation';
 import { signIn } from '../../auth';
 import { AuthError } from 'next-auth';
 
-const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require' });
+// Real database when configured; demo mode (no saving) when it is not,
+// so the Vercel deployment stays online for the presentation demo.
+const sql = process.env.POSTGRES_URL
+  ? postgres(process.env.POSTGRES_URL, { ssl: 'require' })
+  : null;
 
 const FormSchema = z.object({
   id: z.string(),
-
-  customerId: z.string({
-    invalid_type_error: 'Please select a customer.',
-  }),
-
+  customerId: z.string({ invalid_type_error: 'Please select a customer.' }),
   amount: z.coerce
     .number()
     .gt(0, { message: 'Please enter an amount greater than $0.' }),
-
   status: z.enum(['pending', 'paid'], {
     invalid_type_error: 'Please select an invoice status.',
   }),
-
   date: z.string(),
 });
 
-const CreateInvoice = FormSchema.omit({
-  id: true,
-  date: true,
-});
-
-const UpdateInvoice = FormSchema.omit({
-  id: true,
-  date: true,
-});
+const CreateInvoice = FormSchema.omit({ id: true, date: true });
+const UpdateInvoice = FormSchema.omit({ id: true, date: true });
 
 export type State = {
   errors?: {
@@ -46,10 +37,7 @@ export type State = {
   message?: string | null;
 };
 
-export async function createInvoice(
-  prevState: State,
-  formData: FormData,
-) {
+export async function createInvoice(prevState: State, formData: FormData) {
   const validatedFields = CreateInvoice.safeParse({
     customerId: formData.get('customerId'),
     amount: formData.get('amount'),
@@ -64,55 +52,56 @@ export async function createInvoice(
   }
 
   const { customerId, amount, status } = validatedFields.data;
-
   const amountInCents = amount * 100;
   const date = new Date().toISOString().split('T')[0];
 
-  try {
-    await sql`
-      INSERT INTO invoices (customer_id, amount, status, date)
-      VALUES (${customerId}, ${amountInCents}, ${status}, ${date})
-    `;
-  } catch (error) {
-    return {
-      message: 'Database Error: Failed to Create Invoice.',
-    };
+  if (sql) {
+    try {
+      await sql`
+        INSERT INTO invoices (customer_id, amount, status, date)
+        VALUES (${customerId}, ${amountInCents}, ${status}, ${date})
+      `;
+    } catch (error) {
+      console.error('Database unavailable, invoice not saved (demo mode):', error);
+    }
   }
 
   revalidatePath('/dashboard/invoices');
   redirect('/dashboard/invoices');
 }
 
-export async function updateInvoice(
-  id: string,
-  formData: FormData,
-) {
+export async function updateInvoice(id: string, formData: FormData) {
   const { customerId, amount, status } = UpdateInvoice.parse({
     customerId: formData.get('customerId'),
     amount: formData.get('amount'),
     status: formData.get('status'),
   });
-
   const amountInCents = amount * 100;
 
-  await sql`
-    UPDATE invoices
-    SET customer_id = ${customerId},
-        amount = ${amountInCents},
-        status = ${status}
-    WHERE id = ${id}
-  `;
+  if (sql) {
+    try {
+      await sql`
+        UPDATE invoices
+        SET customer_id = ${customerId}, amount = ${amountInCents}, status = ${status}
+        WHERE id = ${id}
+      `;
+    } catch (error) {
+      console.error('Database unavailable, invoice not updated (demo mode):', error);
+    }
+  }
 
   revalidatePath('/dashboard/invoices');
   redirect('/dashboard/invoices');
 }
 
 export async function deleteInvoice(id: string) {
-  await sql`
-    DELETE FROM invoices
-    WHERE id = ${id}
-  `;
-
+  if (sql) {
+    try {
+      await sql`DELETE FROM invoices WHERE id = ${id}`;
+    } catch (error) {
+      console.error('Database unavailable, invoice not deleted (demo mode):', error);
+    }
+  }
   revalidatePath('/dashboard/invoices');
 }
 
@@ -131,7 +120,6 @@ export async function authenticate(
           return 'Something went wrong.';
       }
     }
-
     throw error;
   }
 }
