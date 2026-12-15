@@ -1,13 +1,30 @@
 import NextAuth from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
+import GitHub from 'next-auth/providers/github';
 import { authConfig } from './auth.config';
 import { z } from 'zod';
 import bcrypt from 'bcrypt';
 import { getUser } from '@/app/lib/data';
 
+// GitHub login (like Ali's app) is only enabled when its OAuth
+// credentials are configured, so the demo login and builds keep
+// working without them. Never commit the real values; set them in
+// Vercel (Production) or a local .env.local file.
+const githubClientId = process.env.AUTH_GITHUB_ID ?? process.env.GITHUB_ID;
+const githubClientSecret =
+  process.env.AUTH_GITHUB_SECRET ?? process.env.GITHUB_SECRET;
+
 export const { auth, signIn, signOut, handlers } = NextAuth({
   ...authConfig,
   providers: [
+    ...(githubClientId && githubClientSecret
+      ? [
+          GitHub({
+            clientId: githubClientId,
+            clientSecret: githubClientSecret,
+          }),
+        ]
+      : []),
     Credentials({
       async authorize(credentials) {
         const parsedCredentials = z
