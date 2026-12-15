@@ -78,3 +78,22 @@ Live demo: https://mohsinalyy.vercel.app — demo login user@nextmail.com / 1234
 ## Author
 
 Mohsin Ali ([@Mohsinalyy](https://github.com/Mohsinalyy))
+
+
+## GitHub login setup
+
+The login page has a **Continue with GitHub** button (like Ali's app). It uses the NextAuth GitHub provider (`next-auth/providers/github` in `auth.ts`) next to the existing email/password demo login. The provider and button only appear when the OAuth credentials below are set, so the demo login and builds keep working without them. No secret is committed to this repo.
+
+To make GitHub login work live:
+
+1. Create a GitHub OAuth App: GitHub **Settings > Developer settings > OAuth Apps > New OAuth App**.
+   - Application name: e.g. `Mohsin Dashboard App`
+   - Homepage URL: `https://mohsinalyy.vercel.app`
+   - Authorization callback URL: `https://mohsinalyy.vercel.app/api/auth/callback/github`
+2. Generate a client secret in that OAuth App.
+3. In Vercel, open this project > **Settings > Environment Variables** and add (Production):
+   - `AUTH_GITHUB_ID` = the OAuth App client ID
+   - `AUTH_GITHUB_SECRET` = the OAuth App client secret
+4. Redeploy the production deployment so the new env vars take effect, then open `/login` and use **Continue with GitHub**.
+
+For local development, create a separate OAuth App (or add the values to `.env.local`) with callback `http://localhost:3000/api/auth/callback/github` and the same two env var names. See `.env.example`.
