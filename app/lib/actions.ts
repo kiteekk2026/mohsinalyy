@@ -123,3 +123,8 @@ export async function authenticate(
     throw error;
   }
 }
+
+
+export async function authenticateWithGitHub() {
+  await signIn('github', { redirectTo: '/dashboard' });
+}
